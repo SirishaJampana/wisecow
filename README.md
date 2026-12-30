@@ -108,6 +108,42 @@ There are two bash scripts in the `scripts` folder.
 
 Both scripts also run in the deploy job after the app is deployed.
 
+## Screenshots
+
+I tested this on my local cluster also. The `wisecow` namespace was already used there, so I used `wisecow-demo` as the namespace and `wisecow-demo.local` as the host.
+
+App opened in the browser with HTTPS:
+
+![browser](images/Browser.png)
+
+Pods, service and ingress:
+
+![kubectl](images/kubectl.png)
+
+HTTPS check using curl:
+
+![https](images/https.png)
+
+GitHub Actions, build and deploy jobs passed:
+
+![ci-cd](images/ci-cd.png)
+
+HTTPS check in the deploy job. The first try failed because NGINX was still loading the certificate, then the retry worked:
+
+![verify https](images/verify-https.png)
+
+Docker image in GHCR:
+
+![packages](images/packages.png)
+
+System health script. The alert came because the process count is more than the limit:
+
+![system health](images/system-health.png)
+
+Application health script:
+
+![app health](images/app-health.png)
+
 ## Notes
 
 - The namespace should be created before the secret, otherwise the secret command fails.
