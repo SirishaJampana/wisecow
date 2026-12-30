@@ -84,6 +84,16 @@ jobs:
           curl -sSf --retry 10 --retry-delay 3 --retry-all-errors \
             --cacert "$RUNNER_TEMP/tls.crt" https://wisecow.local
 
+
+      # Problem Statement 2 scripts
+      - name: System health check
+        run: bash scripts/system_health.sh
+
+      - name: Application health check
+        env:
+          CURL_CA_BUNDLE: ${{ runner.temp }}/tls.crt   # trust our certificate
+        run: bash scripts/app_health.sh https://wisecow.local
+
       - name: Debug
         if: failure()
         run: |

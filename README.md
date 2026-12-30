@@ -11,9 +11,6 @@ sudo apt install fortune-mod cowsay -y
 1. Run `./wisecow.sh`
 2. Point the browser to server port (default 4499)
 
-## What to expect?
-![wisecow](https://github.com/nyrahul/wisecow/assets/9133227/8d6bfde3-4a5a-480e-8d55-3fef60300d98)
-
 ## Run using Docker
 
 Build the image:
@@ -92,6 +89,24 @@ The workflow file is `.github/workflows/ci-cd.yaml`. It runs when code is pushed
 **deploy** - creates a temporary Kubernetes cluster using kind, deploys the app and checks that it opens with HTTPS. The cluster is removed when the job is finished.
 
 I used the default `GITHUB_TOKEN` for login, so there is no need to add any secrets.
+
+## Health scripts
+
+There are two bash scripts in the `scripts` folder.
+
+**system_health.sh** - checks CPU, memory, disk usage and number of processes. If any value crosses the limit, it prints an alert and saves it in `system_health.log`. The limits are at the top of the script and can be changed.
+
+```
+./scripts/system_health.sh
+```
+
+**app_health.sh** - checks if an application is up or down using the HTTP status code. If the code is 2xx or 3xx the app is UP, otherwise it is DOWN.
+
+```
+./scripts/app_health.sh http://localhost:4499
+```
+
+Both scripts also run in the deploy job after the app is deployed.
 
 ## Notes
 
