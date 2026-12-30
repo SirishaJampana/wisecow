@@ -1,0 +1,93 @@
+name: Wisecow CI/CD
+
+on:
+  push:
+    branches:
+      - main
+
+env:
+  IMAGE: ghcr.io/sirishajampana/wisecow-app
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Login to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+
+      - name: Build image
+        run: docker build -t $IMAGE:${{ github.sha }} -t $IMAGE:latest .
+
+      - name: Push image
+        run: |
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
+
+  deploy:
+    needs: build   # run only after build is successful
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Creates a temporary Kubernetes cluster inside the runner
+      - name: Create kind cluster
+        run: kind create cluster
+
+      - name: Install NGINX ingress controller
+        run: |
+          kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/kind/deploy.yaml
+          kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx --timeout=180s
+
+      # Pull the image and load it into the cluster
+      - name: Load image
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE:$GITHUB_SHA"
+          kind load docker-image "$IMAGE:$GITHUB_SHA"
+
+      - name: Create namespace
+        run: kubectl apply -f k8s/namespace.yaml
+
+      # Creates a self-signed certificate and store it as a Kubernetes secret
+      - name: Create TLS certificate
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+            -subj "/CN=wisecow.local" -addext "subjectAltName=DNS:wisecow.local" \
+            -keyout "$RUNNER_TEMP/tls.key" -out "$RUNNER_TEMP/tls.crt"
+          kubectl create secret tls wisecow-tls -n wisecow \
+            --cert="$RUNNER_TEMP/tls.crt" --key="$RUNNER_TEMP/tls.key"
+
+      - name: Deploy
+        run: |
+          sed -i "s|image: .*|image: $IMAGE:$GITHUB_SHA|" k8s/deployment.yaml
+          kubectl apply -f k8s/
+          kubectl rollout status deployment/wisecow -n wisecow --timeout=180s
+
+      - name: Check pods
+        run: kubectl get all,ingress -n wisecow
+
+      # Open the app through NGINX, trusting only our certificate
+      - name: Verify HTTPS
+        run: |
+          NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+          echo "$NODE_IP wisecow.local" | sudo tee -a /etc/hosts
+          curl -sSf --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/tls.crt" https://wisecow.local
+
+      - name: Debug
+        if: failure()
+        run: |
+          kubectl get all,ingress -n wisecow
+          kubectl describe pods -n wisecow
+          kubectl logs -l app=wisecow -n wisecow --tail=50
+          kubectl get pods -n ingress-nginx
